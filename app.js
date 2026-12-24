@@ -2,6 +2,8 @@ const WORKER_URL = 'https://delivery-here.oshili-nawa.com';
 const VAPID_PUBLIC_KEY = 'BBIdwokkcALIj4H-iGFGBL2wfvOfYdObtgwaYl_dMSOFDVabxc6LPZldrm0moAAciMAi2PSpP_uWq1lJRdqvNcE';
 const LS_TURNED_OFF = 'dh.turnedOff';        // user tapped Turn off; do not silently resubscribe
 const LS_PENDING_DELETE = 'dh.pendingDelete'; // endpoint whose server record still needs deleting
+const LS_ENDPOINT = 'dh.endpoint';           // endpoint last saved on the server, to clean up after a replacement
+const LS_INVITE = 'dh.invite';               // invite code, needed whenever a new endpoint is registered
 const DB_NAME = 'delivery-here';
 const STORE = 'kv';
 
@@ -28,8 +30,11 @@ function urlBase64ToUint8Array(base64) {
 function keyMatches(sub) {
   const key = sub.options && sub.options.applicationServerKey;
   if (!key) return true; // cannot tell; assume fine
-  const b64 = btoa(String.fromCharCode(...new Uint8Array(key))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  return b64 === VAPID_PUBLIC_KEY;
+  const got = new Uint8Array(key);
+  const want = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
+  if (got.length !== want.length) return false;
+  for (let i = 0; i < got.length; i++) if (got[i] !== want[i]) return false;
+  return true;
 }
 
 async function postJSON(path, body) {
@@ -45,13 +50,24 @@ async function postJSON(path, body) {
 // Tells the server about this device's subscription. Interests are left out so the
 // stored list is kept; they get their own control in a later version.
 async function register(sub) {
-  return postJSON('/subscribe', { subscription: sub.toJSON() });
+  const body = { subscription: sub.toJSON() };
+  const invite = localStorage.getItem(LS_INVITE);
+  if (invite) body.inviteCode = invite;
+  const result = await postJSON('/subscribe', body);
+  const previous = localStorage.getItem(LS_ENDPOINT);
+  localStorage.setItem(LS_ENDPOINT, sub.endpoint);
+  if (previous && previous !== sub.endpoint) {
+    // The phone replaced its subscription; remove the old server record.
+    try { await deleteOnServer(previous); } catch (e) { /* retried on next launch */ }
+  }
+  return result;
 }
 
 async function deleteOnServer(endpoint) {
   localStorage.setItem(LS_PENDING_DELETE, endpoint);
   await postJSON('/unsubscribe', { endpoint });
   localStorage.removeItem(LS_PENDING_DELETE);
+  if (localStorage.getItem(LS_ENDPOINT) === endpoint) localStorage.removeItem(LS_ENDPOINT);
 }
 
 async function retryPendingDelete() {
@@ -71,7 +87,8 @@ async function showSubscribed(sub) {
     $('subscribed-msg').classList.remove('error');
   } catch (err) {
     $('subscribed-msg').classList.add('error');
-    setMsg('subscribed-msg', 'Not saved on our server yet: ' + errText(err) + ' It will retry when you reopen the app.');
+    const hint = /invite code/i.test(errText(err)) ? ' Tap "Turn off", then turn notifications on again with your invite code.' : ' It will retry when you reopen the app.';
+    setMsg('subscribed-msg', 'Not saved on our server yet: ' + errText(err) + hint);
   }
 }
 
@@ -105,6 +122,14 @@ async function refresh(reg) {
 }
 
 async function subscribe(reg) {
+  const invite = $('invite').value.trim();
+  if (!invite) {
+    $('subscribe-msg').classList.add('error');
+    setMsg('subscribe-msg', 'Please enter your invite code first.');
+    $('invite').focus();
+    return;
+  }
+  localStorage.setItem(LS_INVITE, invite);
   $('subscribe-btn').disabled = true;
   try {
     const permission = await Notification.requestPermission(); // must be the first await inside the tap
@@ -194,6 +219,7 @@ async function main() {
   const reg = await navigator.serviceWorker.register('sw.js', { scope: './' });
   reg.update().catch(() => {});
   await navigator.serviceWorker.ready; // subscribe() needs an active worker
+  $('invite').value = localStorage.getItem(LS_INVITE) || '';
   $('subscribe-btn').addEventListener('click', () => subscribe(reg));
   $('unsubscribe-btn').addEventListener('click', () => unsubscribe(reg));
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.type === 'latest') renderLatest(); });

@@ -1,7 +1,7 @@
 // delivery-here subscription store (Cloudflare Worker + KV).
 //
 // Public (browser, Origin must equal ALLOWED_ORIGIN):
-//   POST /subscribe    { subscription, interests? }   -> { ok, interests }
+//   POST /subscribe    { subscription, inviteCode?, interests? } -> { ok, interests }  (inviteCode required for a new endpoint)
 //   POST /unsubscribe  { endpoint }                   -> { ok }
 // Admin (Authorization: Bearer ADMIN_TOKEN):
 //   GET  /admin/subscriptions                          -> { count, subscriptions: [{ id, subscription, interests, createdAt, updatedAt }] }
@@ -18,6 +18,7 @@ const PUSH_HOST_SUFFIXES = ['.push.apple.com'];
 const P256DH_RE = /^[A-Za-z0-9_-]{87}=?$/;      // 65-byte uncompressed P-256 point, base64url
 const AUTH_RE = /^[A-Za-z0-9_-]{22}(==)?$/;      // 16-byte auth secret, base64url
 const BULK_GET_MAX = 100;
+const MAX_INVITE = 64;
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -41,6 +42,7 @@ export default {
 
       if (isPublicWrite) {
         if (!cors) throw new HttpError(403, 'Forbidden origin');
+        await enforceRateLimit(request, env, url.pathname);
         const body = await readJSON(request);
         if (url.pathname === '/subscribe') return json(await subscribe(body, env), 200, cors);
         return json(await unsubscribe(body, env), 200, cors);
@@ -60,6 +62,20 @@ export default {
     }
   },
 };
+
+// Two approximate, per-location limiters: one for the route as a whole (protects the KV
+// write quota), one per client address (slows a single abuser). Skipped if the bindings are absent.
+async function enforceRateLimit(request, env, pathname) {
+  const checks = [];
+  if (env.WRITE_LIMIT) checks.push(env.WRITE_LIMIT.limit({ key: 'route:' + pathname }));
+  if (env.WRITE_IP_LIMIT) checks.push(env.WRITE_IP_LIMIT.limit({ key: 'ip:' + (request.headers.get('cf-connecting-ip') || 'unknown') }));
+  const results = await Promise.all(checks);
+  if (results.some((r) => !r.success)) throw new HttpError(429, 'Too many requests, try again in a minute');
+}
+
+function normalizeInvite(v) {
+  return typeof v === 'string' ? v.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, MAX_INVITE) : '';
+}
 
 function corsHeaders(allowed) {
   return {
@@ -142,6 +158,13 @@ async function subscribe(body, env) {
 
   const key = await keyFor(sub.endpoint);
   const existing = await env.SUBS.get(key, 'json');
+
+  // New records need the invite code; updates to a known endpoint do not (the endpoint itself is unguessable).
+  if (!existing) {
+    const given = normalizeInvite(body.inviteCode);
+    const expected = normalizeInvite(env.INVITE_CODE);
+    if (!expected || !given || !timingSafeEqual(given, expected)) throw new HttpError(403, 'Invalid invite code');
+  }
 
   // Absent field keeps the stored interests; an explicit string (even empty) replaces them.
   let interests = existing ? existing.interests || '' : '';
