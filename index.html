@@ -40,6 +40,7 @@
     <section id="subscribe" class="card hidden" aria-labelledby="subscribe-h">
       <h2 id="subscribe-h" tabindex="-1">Step 2: turn on notifications</h2>
       <p>You will get one notification a day with a real, sourced piece of good news.</p>
+      <p><small>Optional later step: if you type interests, they are sent once a day to DeepSeek, an AI provider based in China, together with the day's headlines, so it can pick your item. Nothing else about you is sent. One tap deletes all your data.</small></p>
       <label for="invite">Invite code</label>
       <input id="invite" type="text" inputmode="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="from the person who invited you">
       <button id="subscribe-btn" type="button">Turn on notifications</button>
@@ -50,6 +51,11 @@
       <h2 id="subscribed-h" tabindex="-1">Notifications are on</h2>
       <p>This device is registered with <code id="endpoint"></code>.</p>
       <p id="subscribed-msg" class="msg" role="status"></p>
+      <label for="interests">Your interests (optional)</label>
+      <textarea id="interests" rows="3" maxlength="500" placeholder="e.g. animals, space, cycling, Portugal, music"></textarea>
+      <p><small>Sent once a day to DeepSeek, an AI provider based in China, with the day's headlines, to pick the item that fits you best. Leave empty for a general item.</small></p>
+      <button id="interests-btn" type="button">Save interests</button>
+      <p id="interests-msg" class="msg" role="status"></p>
       <button id="unsubscribe-btn" type="button" class="secondary">Turn off and delete my data</button>
     </section>
 
@@ -64,7 +70,7 @@
       <p id="unsupported-msg" class="msg error" role="status"></p>
     </section>
 
-    <p class="sub"><small>Version 0.6. We store your push subscription on our server so the daily item can reach you, and delete it when you turn notifications off. The hosting provider keeps short-lived technical logs. Nothing else is collected yet.</small></p>
+    <p class="sub"><small>Version 0.7. We store your push subscription and the interests you type on our server, and delete both when you turn notifications off. Interests go to DeepSeek once a day for matching. The hosting provider keeps short-lived technical logs. Nothing else is collected.</small></p>
   </main>
 
   <script src="app.js"></script>

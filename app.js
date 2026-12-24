@@ -39,8 +39,9 @@ async function postJSON(path, body) {
 
 // Tells the server about this device's subscription. Interests are left out so the
 // stored list is kept; they get their own control in a later version.
-async function register(sub) {
+async function register(sub, interests) {
   const body = { subscription: sub.toJSON() };
+  if (typeof interests === 'string') body.interests = interests;
   const invite = localStorage.getItem(LS_INVITE);
   if (invite) body.inviteCode = invite;
   const previous = localStorage.getItem(LS_ENDPOINT);
@@ -70,9 +71,10 @@ async function showSubscribed(sub) {
   show('subscribed');
   setMsg('subscribed-msg', 'Saving on our server…');
   try {
-    await register(sub);
+    const result = await register(sub);
     setMsg('subscribed-msg', 'Saved on our server. The daily item can reach you.');
     $('subscribed-msg').classList.remove('error');
+    if (result && typeof result.interests === 'string' && document.activeElement !== $('interests')) $('interests').value = result.interests;
   } catch (err) {
     $('subscribed-msg').classList.add('error');
     const hint = /invite code/i.test(errText(err)) ? ' Tap "Turn off", then turn notifications on again with your invite code.' : ' It will retry when you reopen the app.';
@@ -137,6 +139,23 @@ async function subscribe(reg) {
     setMsg('subscribe-msg', 'Could not subscribe: ' + errText(err));
   } finally {
     $('subscribe-btn').disabled = false;
+  }
+}
+
+async function saveInterests(reg) {
+  $('interests-btn').disabled = true;
+  $('interests-msg').classList.remove('error');
+  setMsg('interests-msg', 'Saving…');
+  try {
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub) throw new Error('no subscription on this phone');
+    const result = await register(sub, $('interests').value.trim());
+    setMsg('interests-msg', result.interests ? 'Saved. Tomorrow\'s item will be matched to these.' : 'Saved. You will get the general item.');
+  } catch (err) {
+    $('interests-msg').classList.add('error');
+    setMsg('interests-msg', 'Could not save: ' + errText(err));
+  } finally {
+    $('interests-btn').disabled = false;
   }
 }
 
@@ -209,6 +228,7 @@ async function main() {
   $('invite').value = localStorage.getItem(LS_INVITE) || '';
   $('subscribe-btn').addEventListener('click', () => subscribe(reg));
   $('unsubscribe-btn').addEventListener('click', () => unsubscribe(reg));
+  $('interests-btn').addEventListener('click', () => saveInterests(reg));
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.type === 'latest') renderLatest(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') renderLatest(); });
   window.addEventListener('pageshow', renderLatest);

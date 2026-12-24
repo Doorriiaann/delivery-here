@@ -4,14 +4,16 @@
 //   --dry-run  fetch and pick, but send nothing and store nothing
 //   --feed     use this one feed URL instead of feeds.json (handy for testing)
 // Needs env: WORKER_URL, WORKER_ADMIN_TOKEN, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY (not for --dry-run without a Worker).
+// Optional: DEEPSEEK_API_KEY enables per-reader matching; without it everyone gets the default pick.
 import { readFile } from 'node:fs/promises';
 import Parser from 'rss-parser';
 import { loadConfig, listSubscriptions, sendItem, pruneGone, getState, putState, withDeadline } from './lib/push.mjs';
+import { matchItems } from './lib/match.mjs';
 
 const TIMEZONE = 'Europe/Berlin';
 const SEND_HOUR = 8;
 const STATE_NAME = 'daily';
-const RECENT_KEEP = 90;          // remembered URLs, so an item is never sent twice
+const RECENT_KEEP = 200;         // remembered URLs, so an item is never sent twice
 const MAX_ITEM_AGE_DAYS = 7;
 const TEASER_MAX = 160;
 const FEED_TIMEOUT_MS = 15_000;
@@ -64,22 +66,57 @@ const fresh = candidates
 console.log(`candidates ${candidates.length}, fresh ${fresh.length}`);
 if (!fresh.length) { console.error('No usable item today.'); process.exit(1); }
 
-// Milestone 4: same item for everyone: the newest item from the highest-priority feed that has one.
-// Interest matching replaces this line later.
-const pick = fresh[0];
-console.log(`pick: "${pick.title}" (${pick.outlet}) ${pick.url}`);
-console.log(`teaser: ${pick.teaser}`);
+// Default pick: the newest item from the highest-priority feed. Used for readers without a match and when the AI step is off or fails.
+const defaultPick = fresh[0];
+console.log(`default pick: "${defaultPick.title}" (${defaultPick.outlet}) ${defaultPick.url}`);
+console.log(`teaser: ${defaultPick.teaser}`);
+
+const subscriptions = dryRun && !cfg ? [] : await listSubscriptions(cfg);
+console.log(`Subscriptions: ${subscriptions.length}`);
+
+// Per-reader matching. The model sees only the fetched candidates and picks indexes; interests are never logged.
+const MAX_CANDIDATES = 120;
+const pool = fresh.slice(0, MAX_CANDIDATES);
+const picks = new Map(); // subscription index -> candidate
+let generalIdx = null;
+if (process.env.DEEPSEEK_API_KEY && subscriptions.length) {
+  try {
+    const readers = subscriptions.map((s) => ({ interests: (s.interests || '').slice(0, 500) }));
+    const result = await matchItems({ apiKey: process.env.DEEPSEEK_API_KEY, candidates: pool, readers });
+    generalIdx = result.general;
+    for (const [i, p] of result.picks) picks.set(i, p);
+    console.log(`matched ${picks.size} of ${subscriptions.length} readers; general pick ${generalIdx === null ? 'none' : '"' + pool[generalIdx].title + '"'}`);
+  } catch (err) {
+    console.log(`matching skipped: ${err && err.message ? err.message : err}`);
+  }
+} else {
+  console.log(process.env.DEEPSEEK_API_KEY ? 'no subscriptions' : 'no DEEPSEEK_API_KEY: everyone gets the default pick');
+}
+const general = generalIdx === null ? defaultPick : pool[generalIdx];
+
+// Group readers by chosen item.
+const groups = new Map(); // url -> { item, records }
+subscriptions.forEach((rec, i) => {
+  const chosen = picks.has(i) ? pool[picks.get(i).index] : general;
+  if (!groups.has(chosen.url)) groups.set(chosen.url, { item: chosen, records: [] });
+  groups.get(chosen.url).records.push(rec);
+});
+for (const { item: c, records } of groups.values()) console.log(`-> ${records.length} reader(s): "${c.title}" (${c.outlet})`);
 
 if (dryRun) { console.log('Dry run: nothing sent.'); process.exit(0); }
 
-const subscriptions = await listSubscriptions(cfg);
-console.log(`Subscriptions: ${subscriptions.length}`);
-const item = { title: pick.title, body: pick.teaser || `From ${pick.outlet}. Tap to read.`, url: pick.url, outlet: pick.outlet, tag: 'delivery-here-' + today };
-const { sent, failed, gone } = await sendItem(subscriptions, item);
+let sent = 0, failed = 0;
+const gone = [];
+for (const { item: c, records } of groups.values()) {
+  const item = { title: c.title, body: c.teaser || `From ${c.outlet}. Tap to read.`, url: c.url, outlet: c.outlet, tag: 'delivery-here-' + today };
+  const r = await sendItem(records, item);
+  sent += r.sent; failed += r.failed; gone.push(...r.gone);
+}
 const pruned = await pruneGone(cfg, gone);
 
-const recentUrls = [pick.url, ...[...recent].filter((u) => u !== pick.url)].slice(0, RECENT_KEEP);
-await putState(cfg, STATE_NAME, { lastDate: today, lastTitle: pick.title, lastUrl: pick.url, lastOutlet: pick.outlet, recentUrls });
+const sentUrls = [...groups.keys()];
+const recentUrls = [...sentUrls, ...[...recent].filter((u) => !sentUrls.includes(u))].slice(0, RECENT_KEEP);
+await putState(cfg, STATE_NAME, { lastDate: today, lastTitle: general.title, lastUrl: general.url, lastOutlet: general.outlet, recentUrls });
 console.log(`Done. sent=${sent} gone=${gone.length} failed=${failed}`);
 if (failed > 0 || !pruned || (subscriptions.length > 0 && sent === 0)) process.exitCode = 1;
 

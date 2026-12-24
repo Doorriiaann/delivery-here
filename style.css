@@ -13,11 +13,14 @@ ol { padding-left: 1.3rem; } li { margin: .4rem 0; }
 .hidden { display: none; }
 code { font-size: .95em; }
 label { display: block; font-weight: 600; margin: .75rem 0 .25rem; }
+textarea { font: inherit; width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid rgba(127,127,127,.5); background: transparent; color: inherit; margin-bottom: .5rem; resize: vertical; }
 input[type=text] { font: inherit; width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px;
   border: 1px solid rgba(127,127,127,.5); background: transparent; color: inherit; margin-bottom: .75rem; }
 button { font: inherit; font-weight: 600; padding: 12px 18px; border-radius: 10px; border: 0;
   background: var(--accent); color: #fff; width: 100%; }
-button.secondary { background: transparent; color: inherit; border: 1px solid rgba(127,127,127,.5); }
+button + .msg + button, #interests-btn { margin-bottom: .25rem; }
+button.secondary { margin-top: .75rem; background: transparent; color: inherit; border: 1px solid rgba(127,127,127,.5); }
 button:disabled { opacity: .5; }
 .msg { min-height: 1.2em; margin: .5rem 0 0; }
 .msg.error { color: var(--error); }
