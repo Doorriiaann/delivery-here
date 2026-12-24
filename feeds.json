@@ -1,0 +1,4 @@
+{
+  "_comment": "Sources for the daily item. Each entry: name shown as the outlet, feed URL (RSS/Atom), and kind. Only items with a title and an https link are used. Chosen after research; see README.",
+  "feeds": []
+}

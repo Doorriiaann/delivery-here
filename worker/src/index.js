@@ -6,11 +6,16 @@
 // Admin (Authorization: Bearer ADMIN_TOKEN):
 //   GET  /admin/subscriptions                          -> { count, subscriptions: [{ id, subscription, interests, createdAt, updatedAt }] }
 //   POST /admin/delete { endpoints: [] }               -> { ok, deleted }
+//   GET  /admin/state/<name>                           -> stored JSON or null   (daily job run state, keys "state:<name>")
+//   PUT  /admin/state/<name>  <JSON object>            -> { ok }
 //
 // Records live under keys "sub:<sha256(endpoint) hex>", so other record kinds can share the namespace later.
 
 const KEY_PREFIX = 'sub:';
 const MAX_BODY_BYTES = 8 * 1024;
+const MAX_STATE_BYTES = 64 * 1024;
+const STATE_PREFIX = 'state:';
+const STATE_NAME_RE = /^[a-z0-9-]{1,40}$/;
 const MAX_INTERESTS = 500;
 const MAX_ENDPOINT = 2048;
 // Push services we deliver to. Audience is iPhone only for now; extend here if that changes.
@@ -52,6 +57,15 @@ export default {
         if (!isAdmin(request, env)) throw new HttpError(401, 'Unauthorized');
         if (url.pathname === '/admin/subscriptions' && request.method === 'GET') return json(await listAll(env), 200);
         if (url.pathname === '/admin/delete' && request.method === 'POST') return json(await adminDelete(await readJSON(request), env), 200);
+        if (url.pathname.startsWith('/admin/state/')) {
+          const name = url.pathname.slice('/admin/state/'.length);
+          if (!STATE_NAME_RE.test(name)) throw new HttpError(400, 'Invalid state name');
+          if (request.method === 'GET') return json(await env.SUBS.get(STATE_PREFIX + name, 'json'), 200);
+          if (request.method === 'PUT') {
+            await env.SUBS.put(STATE_PREFIX + name, JSON.stringify(await readJSON(request, MAX_STATE_BYTES)));
+            return json({ ok: true }, 200);
+          }
+        }
       }
       throw new HttpError(404, 'Not found');
     } catch (err) {
@@ -96,9 +110,9 @@ function json(body, status, extra) {
 }
 
 // Reads at most MAX_BODY_BYTES; rejects larger bodies even without a Content-Length header.
-async function readJSON(request) {
+async function readJSON(request, maxBytes = MAX_BODY_BYTES) {
   const declared = Number(request.headers.get('Content-Length') || 0);
-  if (declared > MAX_BODY_BYTES) throw new HttpError(413, 'Body too large');
+  if (declared > maxBytes) throw new HttpError(413, 'Body too large');
   if (!request.body) throw new HttpError(400, 'Missing body');
   const reader = request.body.getReader();
   const chunks = [];
@@ -107,7 +121,7 @@ async function readJSON(request) {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > MAX_BODY_BYTES) { await reader.cancel(); throw new HttpError(413, 'Body too large'); }
+    if (total > maxBytes) { await reader.cancel(); throw new HttpError(413, 'Body too large'); }
     chunks.push(value);
   }
   const buf = new Uint8Array(total);

@@ -10,9 +10,12 @@
   },
   "scripts": {
     "deploy:worker": "wrangler deploy --config worker/wrangler.jsonc",
-    "send-test": "node scripts/send-test.mjs"
+    "send-test": "node scripts/send-test.mjs",
+    "daily": "node scripts/daily.mjs",
+    "daily:dry": "node scripts/daily.mjs --force --dry-run"
   },
   "dependencies": {
+    "rss-parser": "^3.13.0",
     "web-push": "^4.0.0"
   },
   "devDependencies": {

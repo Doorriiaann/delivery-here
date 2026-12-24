@@ -6,7 +6,7 @@ One real, sourced piece of good news a day, delivered as a notification to an iP
 
 - **Web app** (this repo's root, served by GitHub Pages): `index.html`, `app.js`, `sw.js`, `manifest.webmanifest`, `icons/`. Add it to the Home Screen, open it from there, enter the invite code you were given, tap *Turn on notifications*.
 - **Cloudflare Worker** (`worker/`): stores push subscriptions and interest lists in Workers KV. Public `/subscribe` and `/unsubscribe` accept requests only from the Pages origin; `/admin/*` needs a bearer token.
-- **Sender** (`scripts/`): Node scripts using `web-push`. The daily job will run in GitHub Actions.
+- **Sender** (`scripts/`): Node scripts using `web-push`. `scripts/daily.mjs` runs in GitHub Actions (`.github/workflows/daily.yml`) at 08:00 Europe/Berlin, fetches the feeds in `feeds.json`, picks one item, sends it to everyone and remembers it in the Worker's state store so nothing is sent twice. `scripts/send-test.mjs` sends a fixed test item.
 
 ## Secrets (names only, never in the repo)
 
@@ -18,6 +18,8 @@ One real, sourced piece of good news a day, delivered as a notification to an iP
 npm ci
 npm run deploy:worker
 WORKER_URL=https://delivery-here.oshili-nawa.com WORKER_ADMIN_TOKEN=… VAPID_PUBLIC_KEY=… VAPID_PRIVATE_KEY=… npm run send-test -- --all
+npm run daily:dry                      # fetch and pick without sending
+node scripts/daily.mjs --force          # send now (needs the same env)
 ```
 
 ## Privacy

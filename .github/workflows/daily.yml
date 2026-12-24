@@ -1,0 +1,52 @@
+name: Daily good news
+
+on:
+  schedule:
+    # 06:00 and 07:00 UTC cover 08:00 Europe/Berlin in summer and winter; the job itself checks the local hour.
+    - cron: '0 6,7 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Send now, even outside 08:00 Berlin and even if today's item was already sent
+        type: boolean
+        default: false
+      dry_run:
+        description: Fetch and pick only, send nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write   # lets the keep-alive step re-enable this schedule
+
+concurrency:
+  group: daily-send
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=dev
+      - name: Send today's item
+        env:
+          WORKER_URL: https://delivery-here.oshili-nawa.com
+          WORKER_ADMIN_TOKEN: ${{ secrets.WORKER_ADMIN_TOKEN }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+        run: |
+          node scripts/daily.mjs \
+            ${{ inputs.force == true && '--force' || '' }} \
+            ${{ inputs.dry_run == true && '--dry-run' || '' }}
+      - name: Keep the schedule alive
+        # GitHub pauses schedules after 60 days without repository activity; re-enabling resets that clock.
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/daily.yml/enable"
