@@ -25,6 +25,11 @@
     ol { padding-left: 1.3rem; } li { margin: .4rem 0; }
     .hidden { display: none; }
     code { font-size: .95em; }
+    button { font: inherit; font-weight: 600; padding: 12px 18px; border-radius: 10px; border: 0;
+      background: #2f6f4e; color: #fff; width: 100%; }
+    button.secondary { background: transparent; color: inherit; border: 1px solid rgba(127,127,127,.5); }
+    button:disabled { opacity: .5; }
+    .msg { color: #b23a3a; min-height: 1.2em; margin: .5rem 0 0; }
   </style>
 </head>
 <body>
@@ -41,19 +46,32 @@
     <p>Notifications can only be switched on from the Home Screen icon, not from Safari.</p>
   </div>
 
-  <div id="installed" class="card hidden">
-    <strong>Installed.</strong>
-    <p>You are running this from the Home Screen. The Subscribe button arrives in the next version.</p>
+  <div id="subscribe" class="card hidden">
+    <strong>Step 2: turn on notifications</strong>
+    <p>You will get one notification a day with a real, sourced piece of good news.</p>
+    <button id="subscribe-btn" type="button">Turn on notifications</button>
+    <p id="subscribe-msg" class="msg"></p>
   </div>
 
-  <p class="sub"><small>Version 0.1. Nothing is stored or sent yet.</small></p>
+  <div id="subscribed" class="card hidden">
+    <strong>Notifications are on.</strong>
+    <p>This device is registered with <code id="endpoint"></code>. Nothing has been sent to a server yet; that comes in the next version.</p>
+    <button id="unsubscribe-btn" type="button" class="secondary">Turn off</button>
+  </div>
 
-  <script>
-    const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-    if (standalone) {
-      document.getElementById('install').classList.add('hidden');
-      document.getElementById('installed').classList.remove('hidden');
-    }
-  </script>
+  <div id="denied" class="card hidden">
+    <strong>Notifications are blocked.</strong>
+    <p>Open the iPhone Settings app, find <em>delivery here</em> under Notifications, and allow them. Then reopen this app.</p>
+  </div>
+
+  <div id="unsupported" class="card hidden">
+    <strong>Push is not available here.</strong>
+    <p>Make sure you opened <em>delivery here</em> from the Home Screen on iOS 16.4 or later.</p>
+    <p id="unsupported-msg" class="msg"></p>
+  </div>
+
+  <p class="sub"><small>Version 0.2. Nothing is stored or sent to a server yet.</small></p>
+
+  <script src="app.js"></script>
 </body>
 </html>
