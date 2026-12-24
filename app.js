@@ -27,16 +27,6 @@ function urlBase64ToUint8Array(base64) {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
-function keyMatches(sub) {
-  const key = sub.options && sub.options.applicationServerKey;
-  if (!key) return true; // cannot tell; assume fine
-  const got = new Uint8Array(key);
-  const want = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
-  if (got.length !== want.length) return false;
-  for (let i = 0; i < got.length; i++) if (got[i] !== want[i]) return false;
-  return true;
-}
-
 async function postJSON(path, body) {
   const res = await fetch(WORKER_URL + path, {
     method: 'POST',
@@ -53,13 +43,11 @@ async function register(sub) {
   const body = { subscription: sub.toJSON() };
   const invite = localStorage.getItem(LS_INVITE);
   if (invite) body.inviteCode = invite;
-  const result = await postJSON('/subscribe', body);
   const previous = localStorage.getItem(LS_ENDPOINT);
+  // The phone replaced its subscription: the old endpoint proves membership and the server moves the record over.
+  if (previous && previous !== sub.endpoint) body.previousEndpoint = previous;
+  const result = await postJSON('/subscribe', body);
   localStorage.setItem(LS_ENDPOINT, sub.endpoint);
-  if (previous && previous !== sub.endpoint) {
-    // The phone replaced its subscription; remove the old server record.
-    try { await deleteOnServer(previous); } catch (e) { /* retried on next launch */ }
-  }
   return result;
 }
 
@@ -98,7 +86,6 @@ async function refresh(reg) {
   if (permission === 'denied') { show('denied'); return; }
 
   let sub = await reg.pushManager.getSubscription();
-  if (sub && !keyMatches(sub)) { try { await sub.unsubscribe(); } catch (e) { /* ignore */ } sub = null; }
 
   if (permission === 'granted') {
     if (!sub && localStorage.getItem(LS_TURNED_OFF) !== '1') {

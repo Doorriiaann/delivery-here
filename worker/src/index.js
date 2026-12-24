@@ -1,7 +1,8 @@
 // delivery-here subscription store (Cloudflare Worker + KV).
 //
 // Public (browser, Origin must equal ALLOWED_ORIGIN):
-//   POST /subscribe    { subscription, inviteCode?, interests? } -> { ok, interests }  (inviteCode required for a new endpoint)
+//   POST /subscribe    { subscription, inviteCode?, previousEndpoint?, interests? } -> { ok, interests }
+//                      A new endpoint needs the invite code, or a previousEndpoint that is on record (the phone replaced its subscription).
 //   POST /unsubscribe  { endpoint }                   -> { ok }
 // Admin (Authorization: Bearer ADMIN_TOKEN):
 //   GET  /admin/subscriptions                          -> { count, subscriptions: [{ id, subscription, interests, createdAt, updatedAt }] }
@@ -173,15 +174,24 @@ async function subscribe(body, env) {
   const key = await keyFor(sub.endpoint);
   const existing = await env.SUBS.get(key, 'json');
 
-  // New records need the invite code; updates to a known endpoint do not (the endpoint itself is unguessable).
-  if (!existing) {
+  // A replaced subscription: the phone names its previous endpoint, which is unguessable, so it counts as proof of membership.
+  let previous = null, previousKey = null;
+  if (body.previousEndpoint !== undefined && body.previousEndpoint !== sub.endpoint) {
+    if (!validEndpoint(body.previousEndpoint)) throw new HttpError(400, 'Invalid previousEndpoint');
+    previousKey = await keyFor(body.previousEndpoint);
+    previous = await env.SUBS.get(previousKey, 'json');
+  }
+
+  // New records need the invite code or a known previous endpoint; updates to a known endpoint need neither.
+  if (!existing && !previous) {
     const given = normalizeInvite(body.inviteCode);
     const expected = normalizeInvite(env.INVITE_CODE);
     if (!expected || !given || !timingSafeEqual(given, expected)) throw new HttpError(403, 'Invalid invite code');
   }
 
-  // Absent field keeps the stored interests; an explicit string (even empty) replaces them.
-  let interests = existing ? existing.interests || '' : '';
+  // Absent field keeps the stored interests (carried over from the previous record); an explicit string (even empty) replaces them.
+  const inherited = existing || previous;
+  let interests = inherited ? inherited.interests || '' : '';
   if (typeof body.interests === 'string') interests = body.interests.trim().slice(0, MAX_INTERESTS);
   else if (body.interests !== undefined) throw new HttpError(400, 'Invalid interests');
 
@@ -191,16 +201,19 @@ async function subscribe(body, env) {
     && existing.subscription.keys.p256dh === subscription.keys.p256dh
     && existing.subscription.keys.auth === subscription.keys.auth
     && (existing.interests || '') === interests;
-  if (unchanged) return { ok: true, interests, unchanged: true };
+  if (unchanged && !previous) return { ok: true, interests, unchanged: true };
 
   const now = new Date().toISOString();
-  await env.SUBS.put(key, JSON.stringify({
-    subscription,
-    interests,
-    createdAt: existing && existing.createdAt ? existing.createdAt : now,
-    updatedAt: now,
-  }));
-  return { ok: true, interests };
+  if (!unchanged) {
+    await env.SUBS.put(key, JSON.stringify({
+      subscription,
+      interests,
+      createdAt: inherited && inherited.createdAt ? inherited.createdAt : now,
+      updatedAt: now,
+    }));
+  }
+  if (previous) await env.SUBS.delete(previousKey);
+  return { ok: true, interests, replaced: !!previous };
 }
 
 async function unsubscribe(body, env) {
