@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "delivery-here",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "delivery-here.oshili-nawa.com", "zone_name": "oshili-nawa.com", "custom_domain": true }
+  ],
+  "kv_namespaces": [
+    { "binding": "SUBS", "id": "7f23598ddfff4db2ad70ae4166c64ae4" }
+  ],
+  "vars": {
+    "ALLOWED_ORIGIN": "https://doorriiaann.github.io"
+  },
+  "observability": { "enabled": true }
+}

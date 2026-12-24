@@ -55,7 +55,8 @@
 
   <div id="subscribed" class="card hidden">
     <strong>Notifications are on.</strong>
-    <p>This device is registered with <code id="endpoint"></code>. Nothing has been sent to a server yet; that comes in the next version.</p>
+    <p>This device is registered with <code id="endpoint"></code> and saved on our server, so the daily item can reach you. Interests come in the next version.</p>
+    <p id="subscribed-msg" class="msg"></p>
     <button id="unsubscribe-btn" type="button" class="secondary">Turn off</button>
   </div>
 
@@ -70,7 +71,7 @@
     <p id="unsupported-msg" class="msg"></p>
   </div>
 
-  <p class="sub"><small>Version 0.2. Nothing is stored or sent to a server yet.</small></p>
+  <p class="sub"><small>Version 0.3. Your push subscription is stored on our server. Nothing else is collected.</small></p>
 
   <script src="app.js"></script>
 </body>
