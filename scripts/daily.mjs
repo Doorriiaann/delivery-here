@@ -45,13 +45,13 @@ const parser = new Parser({ timeout: FEED_TIMEOUT_MS, headers: { 'User-Agent': U
 const candidates = [];
 for (const feed of feeds) {
   try {
-    const parsed = await withDeadline(parser.parseURL(feed.url), FEED_TIMEOUT_MS + 5000, 'feed deadline');
+    const entries = feed.kind === 'wikipedia-dyk' ? await fetchWikipediaDyk(feed) : (await withDeadline(parser.parseURL(feed.url), FEED_TIMEOUT_MS + 5000, 'feed deadline')).items || [];
     let used = 0;
-    for (const entry of parsed.items || []) {
+    for (const entry of entries) {
       const item = toCandidate(entry, feed);
       if (item) { candidates.push(item); used++; }
     }
-    console.log(`feed ${feed.name}: ${parsed.items ? parsed.items.length : 0} entries, ${used} usable`);
+    console.log(`feed ${feed.name}: ${entries.length} entries, ${used} usable`);
   } catch (err) {
     console.log(`feed ${feed.name}: FAILED (${err && err.message ? err.message : err})`);
   }
@@ -60,13 +60,15 @@ for (const feed of feeds) {
 const fresh = candidates
   .filter((c) => !recent.has(c.url))
   .filter((c) => !c.published || (now - c.published) / 86_400_000 <= MAX_ITEM_AGE_DAYS)
-  .sort((a, b) => (b.published || 0) - (a.published || 0));
+  .sort((a, b) => (a.priority - b.priority) || ((b.published || 0) - (a.published || 0)));
 console.log(`candidates ${candidates.length}, fresh ${fresh.length}`);
 if (!fresh.length) { console.error('No usable item today.'); process.exit(1); }
 
-// Milestone 4: same item for everyone, the newest. Interest matching replaces this line later.
+// Milestone 4: same item for everyone: the newest item from the highest-priority feed that has one.
+// Interest matching replaces this line later.
 const pick = fresh[0];
 console.log(`pick: "${pick.title}" (${pick.outlet}) ${pick.url}`);
+console.log(`teaser: ${pick.teaser}`);
 
 if (dryRun) { console.log('Dry run: nothing sent.'); process.exit(0); }
 
@@ -85,10 +87,30 @@ function toCandidate(entry, feed) {
   const title = clean(entry.title);
   const url = httpsOnly(entry.link);
   if (!title || !url) return null;
-  const raw = entry.contentSnippet || entry.summary || entry.content || entry.description || '';
-  const teaser = truncate(clean(raw), TEASER_MAX);
+  if (feed.skipTitles && new RegExp(feed.skipTitles, 'i').test(title)) return null;
+  let raw = clean(entry.contentSnippet || entry.summary || entry.content || entry.description || '');
+  if (feed.stripTeaser) raw = raw.replace(new RegExp(feed.stripTeaser, 'i'), '').trim();
+  const teaser = truncate(raw, TEASER_MAX);
   const published = entry.isoDate ? new Date(entry.isoDate) : (entry.pubDate ? new Date(entry.pubDate) : null);
-  return { title: truncate(title, 120), teaser, url, outlet: feed.name, published: published && !Number.isNaN(published.getTime()) ? published : null };
+  const author = feed.withAuthor && entry.creator ? clean(entry.creator) : '';
+  const outlet = author ? `${feed.name}, by ${truncate(author, 40)}` : feed.name;
+  return { title: truncate(title, 120), teaser, url, outlet, priority: feed.priority || 99, published: published && !Number.isNaN(published.getTime()) ? published : null };
+}
+
+// Wikipedia's featured-content API for today (Europe/Berlin date); "Did you know" facts with their article links.
+async function fetchWikipediaDyk(feed) {
+  const res = await withDeadline(fetch(feed.url + today.replace(/-/g, '/'), { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } }), FEED_TIMEOUT_MS, 'feed deadline');
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  return (data.dyk || []).map((d) => {
+    // The bolded link is the article the fact is about; fall back to the first article link.
+    const html = String(d.html || '');
+    const href = '((?:https:\\/\\/en\\.wikipedia\\.org)?\\/wiki\\/[^"#?]+)';
+    const m = html.match(new RegExp('<b[^>]*>.*?<a[^>]+href="' + href + '"', 'i')) || html.match(new RegExp('<a[^>]+href="' + href + '"', 'i'));
+    const link = m ? (m[1].startsWith('http') ? m[1] : 'https://en.wikipedia.org' + m[1]) : null;
+    const text = clean(d.text || '').replace(/^\.\.\.\s*/, '');
+    return { title: text ? 'Did you know ' + text : '', link, contentSnippet: '', isoDate: now.toISOString() };
+  });
 }
 
 function clean(s) {

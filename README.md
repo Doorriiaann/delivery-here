@@ -22,6 +22,20 @@ npm run daily:dry                      # fetch and pick without sending
 node scripts/daily.mjs --force          # send now (needs the same env)
 ```
 
+## Sources
+
+Configured in `feeds.json`, in priority order. Terms checked 2026-12-24; every item sent carries the source's own headline, a short teaser and a link to the original page.
+
+| Source | What | Reuse basis |
+|---|---|---|
+| Reasons to be Cheerful | Positive news | Their About page: content may be republished with credit and a link |
+| Mongabay (upbeat environment topic) | Conservation news | CC BY-ND 4.0, credited with author and link |
+| NASA Astronomy Picture of the Day | Daily astronomy item | NASA content generally not under copyright; text and link only |
+| Our World in Data, Data Insights | Facts with named data sources | CC BY |
+| Wikipedia, Did you know | Daily facts, each linked to its article | CC BY-SA, attributed in the source name |
+
+Sources whose terms do not allow this were left out.
+
 ## Privacy
 
 The server stores your push subscription and, later, the interest list you type. Tapping *Turn off and delete my data* in the app deletes both. Every item sent is a real article or fact with a link to its source; the app never generates news.

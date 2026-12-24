@@ -1,4 +1,36 @@
 {
-  "_comment": "Sources for the daily item. Each entry: name shown as the outlet, feed URL (RSS/Atom), and kind. Only items with a title and an https link are used. Chosen after research; see README.",
-  "feeds": []
+  "_comment": "Sources for the daily item, in priority order (lower number wins when several have a fresh item). kind: rss (default) or wikipedia-dyk. Terms were checked on 2026-12-24; each item sent carries the source's headline, a short teaser and the link. See README.",
+  "feeds": [
+    {
+      "name": "Reasons to be Cheerful",
+      "url": "https://reasonstobecheerful.world/feed/",
+      "priority": 1,
+      "skipTitles": "annual report|what we.re reading|we.re hiring|donat|fundrais|year in review|newsletter",
+      "stripTeaser": "The post .* appeared first on .*$"
+    },
+    {
+      "name": "Mongabay",
+      "url": "https://news.mongabay.com/feed/?post_type=post&feedtype=bulletpoints&topic=happy-upbeat-environmental",
+      "priority": 2,
+      "withAuthor": true,
+      "skipTitles": "commentary|podcast|^\\s*q&a"
+    },
+    {
+      "name": "NASA Astronomy Picture of the Day",
+      "url": "https://science.nasa.gov/feed/apod-basic/",
+      "priority": 3,
+      "stripTeaser": "^\\s*Explanation:\\s*"
+    },
+    {
+      "name": "Our World in Data",
+      "url": "https://ourworldindata.org/atom-data-insights.xml",
+      "priority": 4
+    },
+    {
+      "name": "Wikipedia, Did you know (CC BY-SA)",
+      "kind": "wikipedia-dyk",
+      "url": "https://en.wikipedia.org/api/rest_v1/feed/featured/",
+      "priority": 5
+    }
+  ]
 }
