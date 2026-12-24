@@ -28,21 +28,30 @@ export function adminFetch(cfg, path, init = {}) {
   }), SEND_DEADLINE_MS, 'worker deadline');
 }
 
+// Describes a failed Worker response without echoing its body (logs are public).
+async function describeFailure(label, res) {
+  const mitigated = res.headers.get('cf-mitigated');
+  const server = res.headers.get('server');
+  const type = (res.headers.get('content-type') || '').split(';')[0];
+  const text = type.startsWith('text/plain') ? (await res.text()).slice(0, 60) : '';
+  return `${label}: ${res.status}${mitigated ? ` cf-mitigated=${mitigated}` : ''}${server ? ` server=${server}` : ''}${type ? ` type=${type}` : ''}${text ? ` "${text}"` : ''}`;
+}
+
 export async function listSubscriptions(cfg) {
   const res = await adminFetch(cfg, '/admin/subscriptions');
-  if (!res.ok) throw new Error(`Admin list failed: ${res.status}`);
+  if (!res.ok) throw new Error(await describeFailure('Admin list failed', res));
   return (await res.json()).subscriptions;
 }
 
 export async function getState(cfg, name) {
   const res = await adminFetch(cfg, `/admin/state/${name}`);
-  if (!res.ok) throw new Error(`State read failed: ${res.status}`);
+  if (!res.ok) throw new Error(await describeFailure('State read failed', res));
   return res.json();
 }
 
 export async function putState(cfg, name, value) {
   const res = await adminFetch(cfg, `/admin/state/${name}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
-  if (!res.ok) throw new Error(`State write failed: ${res.status}`);
+  if (!res.ok) throw new Error(await describeFailure('State write failed', res));
 }
 
 export function allowedEndpoint(ep) {
