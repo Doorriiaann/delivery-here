@@ -36,7 +36,7 @@ jobs:
       - run: npm ci --omit=dev
       - name: Send today's item
         env:
-          WORKER_URL: https://delivery-here.oshili-nawa.com
+          WORKER_URL: https://delivery-here.doorriiaann.workers.dev  # outside the zone, so bot protection does not challenge the runner
           WORKER_ADMIN_TOKEN: ${{ secrets.WORKER_ADMIN_TOKEN }}
           VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}

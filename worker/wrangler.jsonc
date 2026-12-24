@@ -3,7 +3,7 @@
   "name": "delivery-here",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
-  "workers_dev": false,
+  "workers_dev": true,
   "preview_urls": false,
   "routes": [
     { "pattern": "delivery-here.oshili-nawa.com", "zone_name": "oshili-nawa.com", "custom_domain": true }
