@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>delivery here</title>
+  <meta name="description" content="One real, sourced piece of good news a day, delivered to your Home Screen.">
+  <meta name="theme-color" content="#2f6f4e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="delivery here">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      margin: 0; padding: max(24px, env(safe-area-inset-top)) 20px 40px;
+      font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      max-width: 36rem; margin-inline: auto;
+    }
+    h1 { font-size: 1.6rem; margin: 0 0 .25rem; }
+    .sub { opacity: .7; margin: 0 0 1.5rem; }
+    .card { border: 1px solid rgba(127,127,127,.35); border-radius: 14px; padding: 16px 18px; margin: 1rem 0; }
+    ol { padding-left: 1.3rem; } li { margin: .4rem 0; }
+    .hidden { display: none; }
+    code { font-size: .95em; }
+  </style>
+</head>
+<body>
+  <h1>delivery here</h1>
+  <p class="sub">One real, sourced piece of good news a day.</p>
+
+  <div id="install" class="card">
+    <strong>Step 1: add this page to your Home Screen</strong>
+    <ol>
+      <li>Tap the <strong>Share</strong> button at the bottom of Safari.</li>
+      <li>Scroll and tap <strong>Add to Home Screen</strong>.</li>
+      <li>Tap <strong>Add</strong>, then open <em>delivery here</em> from your Home Screen.</li>
+    </ol>
+    <p>Notifications can only be switched on from the Home Screen icon, not from Safari.</p>
+  </div>
+
+  <div id="installed" class="card hidden">
+    <strong>Installed.</strong>
+    <p>You are running this from the Home Screen. The Subscribe button arrives in the next version.</p>
+  </div>
+
+  <p class="sub"><small>Version 0.1. Nothing is stored or sent yet.</small></p>
+
+  <script>
+    const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    if (standalone) {
+      document.getElementById('install').classList.add('hidden');
+      document.getElementById('installed').classList.remove('hidden');
+    }
+  </script>
+</body>
+</html>
