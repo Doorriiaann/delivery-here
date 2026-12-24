@@ -1,53 +1,67 @@
-// delivery-here subscription store.
-// Public:  POST /subscribe    { subscription, interests }
-//          POST /unsubscribe  { endpoint }
-// Admin:   GET  /admin/subscriptions        (Bearer ADMIN_TOKEN)
-//          POST /admin/delete { endpoints }  (Bearer ADMIN_TOKEN)
+// delivery-here subscription store (Cloudflare Worker + KV).
+//
+// Public (browser, Origin must equal ALLOWED_ORIGIN):
+//   POST /subscribe    { subscription, interests? }   -> { ok, interests }
+//   POST /unsubscribe  { endpoint }                   -> { ok }
+// Admin (Authorization: Bearer ADMIN_TOKEN):
+//   GET  /admin/subscriptions                          -> { count, subscriptions: [{ id, subscription, interests, createdAt, updatedAt }] }
+//   POST /admin/delete { endpoints: [] }               -> { ok, deleted }
+//
+// Records live under keys "sub:<sha256(endpoint) hex>", so other record kinds can share the namespace later.
 
+const KEY_PREFIX = 'sub:';
+const MAX_BODY_BYTES = 8 * 1024;
 const MAX_INTERESTS = 500;
 const MAX_ENDPOINT = 2048;
+// Push services we deliver to. Audience is iPhone only for now; extend here if that changes.
+const PUSH_HOST_SUFFIXES = ['.push.apple.com'];
+const P256DH_RE = /^[A-Za-z0-9_-]{87}=?$/;      // 65-byte uncompressed P-256 point, base64url
+const AUTH_RE = /^[A-Za-z0-9_-]{22}(==)?$/;      // 16-byte auth secret, base64url
+const BULK_GET_MAX = 100;
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const origin = request.headers.get('Origin');
-    const cors = corsHeaders(origin, env.ALLOWED_ORIGIN);
-
-    if (request.method === 'OPTIONS') {
-      return new Response(null, { status: cors ? 204 : 403, headers: cors || {} });
-    }
+    const isPublicWrite = request.method === 'POST' && (url.pathname === '/subscribe' || url.pathname === '/unsubscribe');
+    const cors = origin === env.ALLOWED_ORIGIN ? corsHeaders(env.ALLOWED_ORIGIN) : null;
 
     try {
-      if (url.pathname === '/' && request.method === 'GET') {
-        return text('delivery-here worker', 200, cors);
+      if (url.protocol !== 'https:') throw new HttpError(403, 'HTTPS only');
+
+      if (request.method === 'OPTIONS') {
+        if (!cors) throw new HttpError(403, 'Forbidden origin');
+        return new Response(null, { status: 204, headers: cors });
       }
-      if (url.pathname === '/subscribe' && request.method === 'POST') {
-        if (!cors) return text('Forbidden origin', 403);
-        return await subscribe(request, env, cors);
+      if (url.pathname === '/' && request.method === 'GET') return text('delivery-here worker', 200);
+
+      if (isPublicWrite) {
+        if (!cors) throw new HttpError(403, 'Forbidden origin');
+        const body = await readJSON(request);
+        if (url.pathname === '/subscribe') return json(await subscribe(body, env), 200, cors);
+        return json(await unsubscribe(body, env), 200, cors);
       }
-      if (url.pathname === '/unsubscribe' && request.method === 'POST') {
-        if (!cors) return text('Forbidden origin', 403);
-        return await unsubscribe(request, env, cors);
-      }
+
       if (url.pathname.startsWith('/admin/')) {
-        if (!isAdmin(request, env)) return text('Unauthorized', 401);
-        if (url.pathname === '/admin/subscriptions' && request.method === 'GET') {
-          return await listAll(env);
-        }
-        if (url.pathname === '/admin/delete' && request.method === 'POST') {
-          return await adminDelete(request, env);
-        }
+        if (!isAdmin(request, env)) throw new HttpError(401, 'Unauthorized');
+        if (url.pathname === '/admin/subscriptions' && request.method === 'GET') return json(await listAll(env), 200);
+        if (url.pathname === '/admin/delete' && request.method === 'POST') return json(await adminDelete(await readJSON(request), env), 200);
       }
-      return text('Not found', 404, cors);
+      throw new HttpError(404, 'Not found');
     } catch (err) {
-      return text('Error: ' + (err && err.message ? err.message : String(err)), 400, cors);
+      if (err instanceof HttpError) return text(err.message, err.status, cors);
+      if (err instanceof SyntaxError) return text('Invalid JSON', 400, cors);
+      console.error('Unhandled error', request.method, url.pathname, err && err.stack ? err.stack : String(err));
+      return text('Server error', 500, cors);
     }
   },
 };
 
-function corsHeaders(origin, allowed) {
-  if (!origin) return {}; // same-origin or server-to-server; no CORS headers needed
-  if (origin !== allowed) return null;
+function corsHeaders(allowed) {
   return {
     'Access-Control-Allow-Origin': allowed,
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
@@ -65,6 +79,29 @@ function json(body, status, extra) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...(extra || {}) } });
 }
 
+// Reads at most MAX_BODY_BYTES; rejects larger bodies even without a Content-Length header.
+async function readJSON(request) {
+  const declared = Number(request.headers.get('Content-Length') || 0);
+  if (declared > MAX_BODY_BYTES) throw new HttpError(413, 'Body too large');
+  if (!request.body) throw new HttpError(400, 'Missing body');
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BODY_BYTES) { await reader.cancel(); throw new HttpError(413, 'Body too large'); }
+    chunks.push(value);
+  }
+  const buf = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) { buf.set(c, off); off += c.byteLength; }
+  const parsed = JSON.parse(new TextDecoder().decode(buf));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new HttpError(400, 'Body must be a JSON object');
+  return parsed;
+}
+
 function isAdmin(request, env) {
   const auth = request.headers.get('Authorization') || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
@@ -80,66 +117,91 @@ function timingSafeEqual(a, b) {
 
 async function keyFor(endpoint) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return KEY_PREFIX + [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 function validEndpoint(endpoint) {
   if (typeof endpoint !== 'string' || endpoint.length > MAX_ENDPOINT) return false;
-  try { return new URL(endpoint).protocol === 'https:'; } catch { return false; }
+  let u;
+  try { u = new URL(endpoint); } catch { return false; }
+  if (u.protocol !== 'https:' || u.port || u.username || u.password) return false;
+  return PUSH_HOST_SUFFIXES.some((s) => u.hostname.endsWith(s));
 }
 
-async function subscribe(request, env, cors) {
-  const body = await request.json();
-  const sub = body && body.subscription;
-  if (!sub || !validEndpoint(sub.endpoint)) return text('Invalid subscription', 400, cors);
-  if (!sub.keys || typeof sub.keys.p256dh !== 'string' || typeof sub.keys.auth !== 'string') {
-    return text('Invalid subscription keys', 400, cors);
-  }
-  let interests = typeof body.interests === 'string' ? body.interests.trim() : '';
-  if (interests.length > MAX_INTERESTS) interests = interests.slice(0, MAX_INTERESTS);
+function validSubscription(sub) {
+  return !!sub && typeof sub === 'object'
+    && validEndpoint(sub.endpoint)
+    && !!sub.keys && typeof sub.keys === 'object'
+    && typeof sub.keys.p256dh === 'string' && P256DH_RE.test(sub.keys.p256dh)
+    && typeof sub.keys.auth === 'string' && AUTH_RE.test(sub.keys.auth);
+}
+
+async function subscribe(body, env) {
+  const sub = body.subscription;
+  if (!validSubscription(sub)) throw new HttpError(400, 'Invalid subscription');
 
   const key = await keyFor(sub.endpoint);
   const existing = await env.SUBS.get(key, 'json');
+
+  // Absent field keeps the stored interests; an explicit string (even empty) replaces them.
+  let interests = existing ? existing.interests || '' : '';
+  if (typeof body.interests === 'string') interests = body.interests.trim().slice(0, MAX_INTERESTS);
+  else if (body.interests !== undefined) throw new HttpError(400, 'Invalid interests');
+
+  const subscription = { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } };
+  const unchanged = existing
+    && existing.subscription && existing.subscription.keys
+    && existing.subscription.keys.p256dh === subscription.keys.p256dh
+    && existing.subscription.keys.auth === subscription.keys.auth
+    && (existing.interests || '') === interests;
+  if (unchanged) return { ok: true, interests, unchanged: true };
+
   const now = new Date().toISOString();
-  const record = {
-    subscription: { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } },
+  await env.SUBS.put(key, JSON.stringify({
+    subscription,
     interests,
-    createdAt: existing ? existing.createdAt : now,
+    createdAt: existing && existing.createdAt ? existing.createdAt : now,
     updatedAt: now,
-  };
-  await env.SUBS.put(key, JSON.stringify(record));
-  return json({ ok: true }, 200, cors);
+  }));
+  return { ok: true, interests };
 }
 
-async function unsubscribe(request, env, cors) {
-  const body = await request.json();
-  if (!body || !validEndpoint(body.endpoint)) return text('Invalid endpoint', 400, cors);
-  await env.SUBS.delete(await keyFor(body.endpoint));
-  return json({ ok: true }, 200, cors);
+async function unsubscribe(body, env) {
+  if (!validEndpoint(body.endpoint)) throw new HttpError(400, 'Invalid endpoint');
+  const key = await keyFor(body.endpoint);
+  // Read first: reads are plentiful, deletes are limited to 1,000 a day on the free plan.
+  if (await env.SUBS.get(key)) await env.SUBS.delete(key);
+  return { ok: true };
 }
 
 async function listAll(env) {
-  const records = [];
+  const names = [];
   let cursor;
   do {
-    const page = await env.SUBS.list({ cursor });
-    for (const k of page.keys) {
-      const rec = await env.SUBS.get(k.name, 'json');
-      if (rec) records.push(rec);
-    }
+    const page = await env.SUBS.list({ prefix: KEY_PREFIX, cursor });
+    for (const k of page.keys) names.push(k.name);
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
-  return json({ count: records.length, subscriptions: records }, 200);
+
+  const subscriptions = [];
+  for (let i = 0; i < names.length; i += BULK_GET_MAX) {
+    const chunk = names.slice(i, i + BULK_GET_MAX);
+    const values = await env.SUBS.get(chunk, 'json');
+    for (const name of chunk) {
+      const rec = values.get(name);
+      if (rec) subscriptions.push({ id: name.slice(KEY_PREFIX.length), ...rec });
+    }
+  }
+  return { count: subscriptions.length, subscriptions };
 }
 
-async function adminDelete(request, env) {
-  const body = await request.json();
-  const endpoints = Array.isArray(body && body.endpoints) ? body.endpoints : [];
+async function adminDelete(body, env) {
+  const endpoints = Array.isArray(body.endpoints) ? body.endpoints : [];
   let deleted = 0;
   for (const ep of endpoints) {
     if (!validEndpoint(ep)) continue;
     await env.SUBS.delete(await keyFor(ep));
     deleted++;
   }
-  return json({ ok: true, deleted }, 200);
+  return { ok: true, deleted };
 }

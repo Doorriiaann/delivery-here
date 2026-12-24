@@ -1,15 +1,21 @@
 {
   "name": "delivery-here",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "One real, sourced piece of good news a day, as an iPhone Home Screen web app",
   "type": "module",
-  "scripts": {
-    "wrangler": "wrangler"
-  },
   "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "deploy:worker": "wrangler deploy --config worker/wrangler.jsonc",
+    "send-test": "node scripts/send-test.mjs"
+  },
+  "dependencies": {
+    "web-push": "^4.0.0"
+  },
   "devDependencies": {
-    "web-push": "^4.0.0",
     "wrangler": "^4.177.0"
   }
 }

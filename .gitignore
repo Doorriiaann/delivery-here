@@ -2,3 +2,6 @@ CLAUDE.md
 .claude/
 node_modules/
 .secrets/
+.wrangler/
+.dev.vars*
+.env*

@@ -1,9 +1,10 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
+  "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "delivery-here",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
+  "preview_urls": false,
   "routes": [
     { "pattern": "delivery-here.oshili-nawa.com", "zone_name": "oshili-nawa.com", "custom_domain": true }
   ],
@@ -13,5 +14,7 @@
   "vars": {
     "ALLOWED_ORIGIN": "https://doorriiaann.github.io"
   },
-  "observability": { "enabled": true }
+  "secrets": { "required": ["ADMIN_TOKEN"] },
+  // Keep Worker logs (console.error) but not per-request invocation logs, which would retain client IPs.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
 }

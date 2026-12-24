@@ -13,65 +13,80 @@
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <style>
-    :root { color-scheme: light dark; }
+    :root { color-scheme: light dark; --accent: #2f6f4e; --error: light-dark(#b23a3a, #ff6b6b); --line: rgba(127,127,127,.35); }
     body {
       margin: 0; padding: max(24px, env(safe-area-inset-top)) 20px 40px;
       font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       max-width: 36rem; margin-inline: auto;
     }
     h1 { font-size: 1.6rem; margin: 0 0 .25rem; }
+    h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
+    h2:focus { outline: none; }
     .sub { opacity: .7; margin: 0 0 1.5rem; }
-    .card { border: 1px solid rgba(127,127,127,.35); border-radius: 14px; padding: 16px 18px; margin: 1rem 0; }
+    .card { border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin: 1rem 0; }
     ol { padding-left: 1.3rem; } li { margin: .4rem 0; }
     .hidden { display: none; }
     code { font-size: .95em; }
     button { font: inherit; font-weight: 600; padding: 12px 18px; border-radius: 10px; border: 0;
-      background: #2f6f4e; color: #fff; width: 100%; }
+      background: var(--accent); color: #fff; width: 100%; }
     button.secondary { background: transparent; color: inherit; border: 1px solid rgba(127,127,127,.5); }
     button:disabled { opacity: .5; }
-    .msg { color: #b23a3a; min-height: 1.2em; margin: .5rem 0 0; }
+    .msg { min-height: 1.2em; margin: .5rem 0 0; }
+    .msg.error { color: var(--error); }
+    .latest a { color: var(--accent); font-weight: 600; }
+    .latest .meta { opacity: .7; font-size: .9em; }
+    @media (display-mode: standalone) { #install { display: none; } }
   </style>
 </head>
 <body>
-  <h1>delivery here</h1>
-  <p class="sub">One real, sourced piece of good news a day.</p>
+  <main>
+    <h1>delivery here</h1>
+    <p class="sub">One real, sourced piece of good news a day.</p>
 
-  <div id="install" class="card">
-    <strong>Step 1: add this page to your Home Screen</strong>
-    <ol>
-      <li>Tap the <strong>Share</strong> button at the bottom of Safari.</li>
-      <li>Scroll and tap <strong>Add to Home Screen</strong>.</li>
-      <li>Tap <strong>Add</strong>, then open <em>delivery here</em> from your Home Screen.</li>
-    </ol>
-    <p>Notifications can only be switched on from the Home Screen icon, not from Safari.</p>
-  </div>
+    <section id="latest" class="latest hidden" aria-labelledby="latest-title">
+      <h2 id="latest-title"></h2>
+      <p id="latest-body"></p>
+      <p class="meta"><span id="latest-outlet"></span> <span id="latest-date"></span></p>
+      <p><a id="latest-link" href="#" target="_blank" rel="noopener">Open the source</a></p>
+    </section>
 
-  <div id="subscribe" class="card hidden">
-    <strong>Step 2: turn on notifications</strong>
-    <p>You will get one notification a day with a real, sourced piece of good news.</p>
-    <button id="subscribe-btn" type="button">Turn on notifications</button>
-    <p id="subscribe-msg" class="msg"></p>
-  </div>
+    <section id="install" class="card" aria-labelledby="install-h">
+      <h2 id="install-h" tabindex="-1">Step 1: add this page to your Home Screen</h2>
+      <ol>
+        <li>Tap the <strong>Share</strong> button in Safari.</li>
+        <li>Scroll and tap <strong>Add to Home Screen</strong>.</li>
+        <li>Leave <strong>Open as Web App</strong> switched on, tap <strong>Add</strong>, then open <em>delivery here</em> from your Home Screen.</li>
+      </ol>
+      <p>Notifications can only be switched on from the Home Screen icon, not from Safari.</p>
+    </section>
 
-  <div id="subscribed" class="card hidden">
-    <strong>Notifications are on.</strong>
-    <p>This device is registered with <code id="endpoint"></code> and saved on our server, so the daily item can reach you. Interests come in the next version.</p>
-    <p id="subscribed-msg" class="msg"></p>
-    <button id="unsubscribe-btn" type="button" class="secondary">Turn off</button>
-  </div>
+    <section id="subscribe" class="card hidden" aria-labelledby="subscribe-h">
+      <h2 id="subscribe-h" tabindex="-1">Step 2: turn on notifications</h2>
+      <p>You will get one notification a day with a real, sourced piece of good news.</p>
+      <button id="subscribe-btn" type="button">Turn on notifications</button>
+      <p id="subscribe-msg" class="msg" role="status"></p>
+    </section>
 
-  <div id="denied" class="card hidden">
-    <strong>Notifications are blocked.</strong>
-    <p>Open the iPhone Settings app, find <em>delivery here</em> under Notifications, and allow them. Then reopen this app.</p>
-  </div>
+    <section id="subscribed" class="card hidden" aria-labelledby="subscribed-h">
+      <h2 id="subscribed-h" tabindex="-1">Notifications are on</h2>
+      <p>This device is registered with <code id="endpoint"></code>.</p>
+      <p id="subscribed-msg" class="msg" role="status"></p>
+      <button id="unsubscribe-btn" type="button" class="secondary">Turn off and delete my data</button>
+    </section>
 
-  <div id="unsupported" class="card hidden">
-    <strong>Push is not available here.</strong>
-    <p>Make sure you opened <em>delivery here</em> from the Home Screen on iOS 16.4 or later.</p>
-    <p id="unsupported-msg" class="msg"></p>
-  </div>
+    <section id="denied" class="card hidden" aria-labelledby="denied-h">
+      <h2 id="denied-h" tabindex="-1">Notifications are blocked</h2>
+      <p>Open the iPhone Settings app, go to Notifications › <em>delivery here</em>, allow them, then reopen this app.</p>
+    </section>
 
-  <p class="sub"><small>Version 0.3. Your push subscription is stored on our server. Nothing else is collected.</small></p>
+    <section id="unsupported" class="card hidden" aria-labelledby="unsupported-h">
+      <h2 id="unsupported-h" tabindex="-1">Push is not available here</h2>
+      <p>Make sure you opened <em>delivery here</em> from the Home Screen on iOS 16.4 or later.</p>
+      <p id="unsupported-msg" class="msg error" role="status"></p>
+    </section>
+
+    <p class="sub"><small>Version 0.4. We store your push subscription on our server so the daily item can reach you, and delete it when you turn notifications off. The hosting provider keeps short-lived technical logs. Nothing else is collected yet.</small></p>
+  </main>
 
   <script src="app.js"></script>
 </body>
